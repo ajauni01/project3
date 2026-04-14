@@ -1,119 +1,143 @@
 # Model Card: Music Recommender Simulation
 
+---
+
 ## 1. Model Name
 
 **VibeFinder 1.0**
 
 ---
 
-## 2. Intended Use
+## 2. Goal / Task
 
-This system suggests up to 5 songs from a 10-song catalog that best match a user's stated preferences for genre, mood, energy, and acoustic character. It is designed for classroom exploration of how recommender systems turn structured data into ranked suggestions — not for deployment with real users. It assumes the user can articulate their preferences in advance and that a small, hand-curated catalog is an acceptable stand-in for a real music library.
+VibeFinder tries to predict which songs from a small catalog a user would most enjoy, based on four things they tell it upfront: their favorite genre, their preferred mood, how energetic they want the music to feel, and whether they like acoustic or produced sound.
 
----
-
-## 3. How the Model Works
-
-When you tell the system your favorite genre, preferred mood, target energy level, and whether you like acoustic music, it goes through every song in the catalog and gives each one a "match score." The score rewards four things:
-
-1. **Genre match** — the biggest reward, because genre is the clearest statement of taste
-2. **Mood match** — the second biggest reward, capturing the emotional tone you want
-3. **Energy closeness** — a sliding reward that is highest when a song's energy level is almost identical to yours and shrinks as the gap widens
-4. **Acoustic fit** — a small bonus when the song's acoustic character matches your preference
-
-Once every song has a score, the system sorts them from highest to lowest and hands you the top five. It also writes a short sentence explaining why each song was chosen.
+It does not learn over time. It does not watch what you skip or replay. Every session starts fresh from the same four inputs and the same 18 songs. The goal is to take simple structured data and turn it into a ranked list of suggestions — and to make the reasoning behind each suggestion visible and understandable.
 
 ---
 
-## 4. Data
+## 3. Data Used
 
-The catalog is `data/songs.csv`, containing **18 songs** across 11 genres:
+**Dataset:** `data/songs.csv` — 18 songs, hand-curated.
 
-| Genre | Count | Songs |
-|---|---|---|
-| lofi | 3 | Midnight Coding, Library Rain, Focus Flow |
-| pop | 2 | Sunrise City, Gym Hero |
-| hip-hop | 2 | Block Party Anthem, Zone In |
-| r&b | 2 | Golden Hour Kiss, Empty Glass |
-| indie pop | 1 | Rooftop Lights |
-| rock | 1 | Storm Runner |
-| ambient | 1 | Spacewalk Thoughts |
-| jazz | 1 | Coffee Shop Stories |
-| synthwave | 1 | Night Drive Loop |
-| classical | 1 | Morning Prelude |
-| country | 1 | Old Dirt Road |
-| folk | 1 | Porch Light Lullaby |
-| electronic | 1 | Neon Overflow |
+**Features stored for each song:**
 
-8 songs were added to the original 10 to improve genre and mood coverage. Despite expansion, several genres (metal, latin, reggae, K-pop) remain absent, and any user whose favorite genre is missing receives zero genre bonus. The catalog still skews toward Western English-language music and does not represent non-English moods or naming conventions.
+| Feature | What it means |
+|---|---|
+| `genre` | Musical category (pop, lofi, rock, r&b, etc.) |
+| `mood` | Emotional tone (happy, chill, intense, sad, etc.) |
+| `energy` | How intense or calm the song feels (0.0 – 1.0) |
+| `acousticness` | How acoustic vs. produced the song sounds (0.0 – 1.0) |
+| `tempo_bpm` | Beats per minute |
+| `valence` | How positive or negative the song sounds (0.0 – 1.0) |
+| `danceability` | How easy it is to dance to (0.0 – 1.0) |
 
----
+**Genres represented:** lofi (3), pop (2), hip-hop (2), r&b (2), rock (1), ambient (1), jazz (1), synthwave (1), indie pop (1), classical (1), country (1), folk (1), electronic (1).
 
-## 5. Strengths
-
-- **Clear taste profiles are served well.** Users who have a strong genre and mood preference (e.g., lofi/chill or rock/intense) receive highly relevant top results — the genre and mood weights together cover most of the maximum possible score.
-- **Transparent scoring.** Every recommendation comes with a plain-language explanation. There is no black-box component; the score formula is readable and auditable.
-- **Handles energy proximity gracefully.** The linear falloff means a small energy mismatch incurs only a small penalty, so the system does not harshly penalize songs that are close but not perfect.
-- **Acoustic preference acts as a useful tiebreaker.** When two songs are otherwise tied, whether they are acoustic or produced often correctly differentiates them for the user.
+**Limits of the data:**
+- Only 18 songs total — too small to serve users with niche tastes.
+- Many genres are entirely missing: metal, latin, reggae, K-pop, gospel, and more.
+- All songs are Western and English-language.
+- `valence` and `danceability` are stored but never used by the scoring rule.
+- The catalog reflects the taste of whoever built it — it is not neutral.
 
 ---
 
-## 6. Limitations and Bias
+## 4. Algorithm Summary
 
-- **Genre weight dominates and can override every other signal.** During stress testing, a user who asked for "classical, euphoric, high-energy (0.88)" received Morning Prelude — a calm, peaceful song — as their top result (score 2.84) over Neon Overflow, which actually matched their euphoric mood and energy target (score 2.43). The genre string match (+2.0) outweighed a 0.66-point energy penalty and a missing mood bonus. This is the clearest discovered bias: the system over-prioritizes genre identity over how a song actually sounds.
+Here is how the system decides which songs to suggest, in plain language:
 
-- **Conflicting preferences produce low-confidence recommendations.** When a user asked for "r&b, sad, energy 0.90," the top result was Empty Glass (score 4.01) — correct genre and mood, but with energy only 0.41. The system still ranked it first because genre + mood (+3.5) dwarfed the energy mismatch penalty. The recommendation is technically right by the formula but wrong by intuition: a "sad, high-energy r&b" song does not exist in the catalog, and the system has no way to flag that it is making a low-confidence guess.
+For every song in the catalog, the system calculates a **match score** between 0 and 5. It adds up four parts:
 
-- **No genre in catalog means no confident ranking.** A metal user gets no genre bonus for any song. The highest score achieved was 2.97 (Storm Runner, mood + energy match) — barely above what any song can reach without a genre hit. The system produces a ranked list but cannot communicate that it is operating outside its useful range.
+1. **Genre bonus (+2.0 points)** — If the song's genre matches your favorite genre exactly, it gets 2 full points. This is the biggest single reward.
 
-- **No diversity enforcement.** All top-3 results for lofi and rock users are from the same genre. A real playlist would mix genres to maintain listener interest.
+2. **Mood bonus (+1.5 points)** — If the song's mood matches your preferred mood exactly, it gets 1.5 points.
 
-- **Valence and danceability are ignored.** These loaded features go unused. Two songs with identical genre, mood, and energy but opposite emotional valence (one uplifting, one dark) receive the same score.
+3. **Energy closeness (0 to +1.0 points)** — The system measures the gap between the song's energy level and your target energy. A perfect match gives the full point. The further apart they are, the smaller the reward. A song that is 0.5 away from your target gets only 0.5 points for energy.
 
----
+4. **Acoustic preference (+0.5 points)** — A small bonus if the song's acoustic character lines up with your preference (acoustic or produced).
 
-## 7. Evaluation
+Once every song has a score, the system sorts the list from highest to lowest and returns the top five. Every song also comes with a short explanation listing which parts fired and how many points each one added.
 
-Six profiles were tested, including three adversarial cases designed to expose weaknesses.
-
-**Profile 1 — High-Energy Pop (pop / happy / 0.90)**
-- Top result: Sunrise City (4.92). Matched on all four signals. This felt correct — it is exactly what a human curator would pick. Gym Hero ranked second despite missing the mood match, because the pop genre bonus kept it high.
-
-**Profile 2 — Chill Lofi (lofi / chill / 0.38 / acoustic)**
-- Top two: Library Rain (4.97) and Midnight Coding (4.96), separated by 0.01 points. Both are lofi/chill — the tiny gap is due to energy proximity alone (0.35 vs 0.42 against target 0.38). This showed the formula is precise but produces a near-identical cluster at the top.
-
-**Profile 3 — Deep Intense Rock (rock / intense / 0.95)**
-- Top result: Storm Runner (4.96). The only rock song in the catalog. Rank 2 (Gym Hero, 2.98) dropped by almost 2 full points because it has no genre match — confirming that genre weight is the single biggest score driver.
-
-**Adversarial 1 — High Energy + Sad (r&b / sad / 0.90)**
-- Surprising result: Empty Glass scored 4.01 despite having energy 0.41, far below the user's 0.90 target. Genre + mood bonuses (3.5 points) were so large they masked a 0.49-point energy mismatch. The system recommended a slow, sad song to someone who wanted high-energy — technically correct by the formula, wrong by intuition.
-
-**Adversarial 2 — Genre Not in Catalog (metal / intense / 0.88)**
-- Highest score achieved: 2.97 (Storm Runner, mood + energy only). The entire top-5 scored below 3.0 — well below what a genre match would provide. The system produces a list but has no way to signal that it is operating outside its competence.
-
-**Adversarial 3 — Classical but Euphoric + High Energy (classical / euphoric / 0.88)**
-- Morning Prelude ranked #1 (2.84) despite terrible energy and mood alignment, because the genre string matched. Neon Overflow — which matched both mood (euphoric) and energy (0.95) — ranked second at 2.43. This is the clearest demonstration of the genre-dominance bias.
-
-**Step 3 Experiment — energy×2 / genre×0.5 on High-Energy Pop**
-- With shifted weights, Rooftop Lights jumped from #3 to #2 (displacing Gym Hero), and Storm Runner moved from score 1.49 to 2.48. Songs that more closely matched the energy target gained ground. The #1 result (Sunrise City) did not change because it matched on every signal — but the relative ordering of songs that missed mood or genre shifted noticeably. The experiment showed that the current genre weight is high enough to sometimes overshadow real energy preferences.
-
-Both automated tests pass at every stage.
+**Example:** A user who wants pop / happy / high energy (0.90) / non-acoustic would see Sunrise City score 4.92 — genre hit (+2.0), mood hit (+1.5), energy very close (+0.92), acoustic preference met (+0.5).
 
 ---
 
-## 8. Future Work
+## 5. Observed Behavior / Biases
 
-- **Expand and diversify the catalog.** Adding 50+ songs across more genres (hip-hop, R&B, classical, Latin) would make the system useful for a broader range of users and reduce the genre-gap problem.
-- **Add a diversity step to the ranker.** After scoring, apply a penalty for consecutive songs from the same genre or artist to produce more varied playlists.
-- **Use valence and danceability.** These already exist in the data. A valence weight would help distinguish songs that are sonically similar but emotionally different (e.g., a moody synthwave track vs. a cheerful pop track with similar energy).
-- **Continuous acoustic preference.** Replace the boolean `likes_acoustic` with a float `target_acousticness` so users can express degrees of preference.
-- **Listening history.** Track which songs a user has heard and downrank recently played songs to improve novelty.
-- **Group recommendations.** Accept multiple user profiles and score songs on how well they satisfy all users simultaneously — useful for shared listening contexts like parties or road trips.
+**Genre almost always wins, even when it should not.**
+
+The genre bonus (2.0 points) is so large that a song with the right genre label will beat a song that actually fits the mood and energy better. This was discovered by testing a user who asked for "classical, euphoric, high energy (0.88)." The system returned Morning Prelude — a quiet, peaceful piano piece — as the #1 result (score 2.84), ahead of Neon Overflow (an electronic track that matched the euphoric mood and 0.88 energy target, score 2.43). Morning Prelude won only because the word "classical" matched. Everything else about the song was wrong for what the user described.
+
+**The system sounds confident even when its guess is weak.**
+
+When a metal fan used the system, no genre bonus fired for any song. The top result still got a score of 2.97 and came with a confident explanation. There is no warning that the system has run out of relevant songs. A score of 2.97 looks meaningful, but it just means "best we could do with no matching genre."
+
+**Conflicting preferences are silently ignored.**
+
+A user who wanted "r&b, sad, but high energy (0.90)" got Empty Glass as their #1 pick — correct genre and mood, but the song's actual energy is 0.41. The genre + mood bonuses together (3.5 points) were large enough to hide the energy mismatch. The system had no mechanism to say "these preferences conflict" or "I found your genre and mood but the energy is very different from what you asked for."
+
+---
+
+## 6. Evaluation Process
+
+Six user profiles were tested — three reasonable and three adversarial (designed to break things).
+
+**Reasonable profiles:**
+- **High-Energy Pop (pop / happy / 0.90):** Sunrise City was #1 with 4.92. All four signals matched. This felt exactly right.
+- **Chill Lofi (lofi / chill / 0.38 / acoustic):** Library Rain and Midnight Coding were nearly tied at 4.97 and 4.96. Both lofi/chill songs are so similar that only a 0.01 energy difference separated them at the top.
+- **Deep Intense Rock (rock / intense / 0.95):** Storm Runner was a clear #1 at 4.96. After that, scores fell below 3.0 because the catalog only has one rock song.
+
+**Adversarial profiles:**
+- **High Energy + Sad:** Empty Glass (energy 0.41) ranked #1 for a user who wanted energy 0.90. Genre + mood points masked the energy contradiction.
+- **No genre match (metal):** Best score was 2.97. The entire top-5 was below 3.0 — the system never flagged that it had no suitable songs.
+- **Classical but Euphoric + High Energy:** Genre dominance bias clearly exposed. Peaceful piano ranked above an actually euphoric electronic track.
+
+**Weight experiment (Step 3):** Doubled the energy weight to 2.0 and halved the genre weight to 1.0. With the new weights, Rooftop Lights jumped from #3 to #2 for the pop profile (better mood + energy alignment), and Storm Runner's score nearly doubled (1.49 → 2.48). The experiment confirmed that the default genre weight can overshadow genuine energy preferences.
+
+**Automated tests:** Both tests pass at every stage — recommendations are correctly sorted by score, and explanations are always non-empty strings.
+
+---
+
+## 7. Intended Use and Non-Intended Use
+
+**What this system is designed for:**
+- Classroom exploration of how a recommender system works.
+- Learning how scoring weights shape recommendations and where they can go wrong.
+- Demonstrating the difference between a per-song scoring rule and a list-level ranking rule.
+- Showing how bias can enter a system through data choices, not just algorithm choices.
+
+**What this system should NOT be used for:**
+- Recommending music to real users in a real product. The catalog is too small and the scoring is too simple to produce results people would actually trust.
+- Making decisions about which artists or genres get promoted. The system has no awareness of fairness, representation, or commercial impact.
+- Any context where a confident-sounding wrong answer has real consequences. VibeFinder can be confidently wrong — it gives a score and an explanation even when it has no good answer.
+- Replacing human curation. A human music curator would notice when a "calm classical song" is a wrong recommendation for someone who asked for "high-energy euphoria." This system cannot.
+
+---
+
+## 8. Ideas for Improvement
+
+**1. Add a confidence signal to the score.**
+If the best-matching song scores below 3.0, the system should tell the user: "I didn't find a strong match for your preferences — here are the closest options, but they may not feel right." Right now it presents a 2.97 score with the same confidence as a 4.92 score.
+
+**2. Reduce genre weight and use valence.**
+Halving the genre weight to 1.0 and adding a valence component (e.g., +0.75 if `|song.valence - user.target_valence| < 0.2`) would let the system distinguish between a dark synthwave track and a cheerful pop track with identical energy levels. The weight experiment already showed that lowering genre weight makes rankings more intuitive for users whose energy target matters most.
+
+**3. Add a diversity pass to the ranking step.**
+After scoring, apply a small penalty to any song that shares a genre with an already-selected result. This would break up the lofi-cluster problem (all top-3 results being lofi songs for a lofi user) and produce more varied playlists without touching the scoring logic.
 
 ---
 
 ## 9. Personal Reflection
 
-The most surprising thing was how much the catalog shapes the output before the algorithm even runs. No matter how carefully the scoring weights are tuned, a user who likes country music will never get a satisfying recommendation because the data simply does not contain that world. This made concrete something that is easy to miss when reading about recommender systems in theory: the data is not neutral. Whoever chose these 10 songs made implicit decisions about whose taste matters, and those decisions ripple through every recommendation the system produces.
+**Biggest learning moment:**
+The most important thing I learned is that the data shapes the recommendations before the algorithm even runs. No matter how carefully the scoring weights are tuned, a user who likes metal will never get a good recommendation because the data does not contain that world. This sounds obvious, but it only became real when I watched a metal user get a confident, formatted list of songs — none of which were actually metal. The system did not fail because the math was wrong. It failed because whoever built the catalog made a choice about whose taste counts.
 
-Building the scoring rule also made the tradeoffs visible in a way that using Spotify never does. Every weight is a claim about what matters most to listeners in general — and that claim might be wrong for any specific person. Real recommender systems learn those weights from millions of listening events, which is more accurate but also means they are optimizing for the average user, potentially at the expense of users with unusual or niche tastes. Human judgment still matters in deciding what to measure, what to weight, and whose listening behavior counts as signal.
+**How AI tools helped — and when I needed to double-check:**
+AI tools were useful for generating the initial scoring formula, suggesting adversarial test profiles, and drafting plain-language explanations. But I had to check the actual numbers every time. The AI would describe a behavior ("genre dominance can produce counterintuitive results") that sounded correct, but I needed to run the code and look at real scores to know whether the description was accurate. In one case, the generated explanation said the energy weight was "small" — but the energy component can contribute up to 2.0 points in the experiment configuration, which is not small at all. Reading the output critically and comparing it to what the code actually does was more important than trusting any generated description.
+
+**What surprised me about how simple algorithms can "feel" like recommendations:**
+I expected a formula this simple to produce obviously mechanical results. What surprised me was how often it produced recommendations that felt genuinely right. Sunrise City for a pop/happy/high-energy user, Library Rain for a chill/acoustic/lofi user — these results are exactly what a human would pick. The formula is four weighted additions, and it captures real musical intuition most of the time. The surprise is not that it works — it is that it fails so gracefully when it works, and so silently when it does not. The bad recommendations look exactly like the good ones.
+
+**What I would try next:**
+I would add a second stage to the pipeline that takes the top-10 scored songs and re-ranks them for diversity — making sure no two adjacent results share the same genre or artist. I would also replace the boolean `likes_acoustic` flag with a target float (0.0 to 1.0), so users can say "I prefer mostly acoustic but not exclusively." And I would add a simple confidence indicator: if the top score is below a threshold, print a message saying the system is operating outside its reliable range. That single change would make the system more honest without touching any of the scoring logic.
