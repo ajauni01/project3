@@ -72,44 +72,76 @@ All 18 songs are scored independently, then sorted by score descending. The top-
 
 ---
 
-## Sample Terminal Output
+## Terminal Output — Stress Test (Phase 4)
 
-Running `python3 src/main.py` with the default pop / happy profile produces:
+`python3 src/main.py` runs all six profiles plus the weight experiment.
+
+### Standard Profiles
+
+**High-Energy Pop** — all four signals fire on Sunrise City; big score drop after #2 when genre stops matching.
 
 ```
-Loaded songs: 18
-
-==============================================================
-  VibeFinder 1.0 — Music Recommender
-==============================================================
-  Profile : genre=pop  |  mood=happy  |  energy=0.80  |  non-acoustic
-  Catalog : 18 songs   |   Showing top 5
-==============================================================
-
-  #1  Sunrise City  —  Neon Echo
-       Score  : 4.98 / 5.0
-       Reasons: genre match (+2.0), mood match (+1.5), energy similarity (+0.98), non-acoustic match (+0.5)
-
-  #2  Gym Hero  —  Max Pulse
-       Score  : 3.37 / 5.0
-       Reasons: genre match (+2.0), energy similarity (+0.87), non-acoustic match (+0.5)
-
-  #3  Rooftop Lights  —  Indigo Parade
-       Score  : 2.96 / 5.0
-       Reasons: mood match (+1.5), energy similarity (+0.96), non-acoustic match (+0.5)
-
-  #4  Night Drive Loop  —  Neon Echo
-       Score  : 1.45 / 5.0
-       Reasons: energy similarity (+0.95), non-acoustic match (+0.5)
-
-  #5  Block Party Anthem  —  Crown District
-       Score  : 1.43 / 5.0
-       Reasons: energy similarity (+0.93), non-acoustic match (+0.5)
-
-==============================================================
+==================================================================
+  High-Energy Pop
+==================================================================
+  genre=pop  |  mood=happy  |  energy=0.90  |  non-acoustic
+------------------------------------------------------------------
+  #1  Sunrise City  —  Neon Echo        Score: 4.92  genre match (+2.0), mood match (+1.5), energy similarity (+0.92), non-acoustic match (+0.5)
+  #2  Gym Hero  —  Max Pulse            Score: 3.47  genre match (+2.0), energy similarity (+0.97), non-acoustic match (+0.5)
+  #3  Rooftop Lights  —  Indigo Parade  Score: 2.86  mood match (+1.5), energy similarity (+0.86), non-acoustic match (+0.5)
+  #4  Storm Runner  —  Voltline         Score: 1.49  energy similarity (+0.99), non-acoustic match (+0.5)
+  #5  Block Party Anthem  —  Crown Dist Score: 1.47  energy similarity (+0.97), non-acoustic match (+0.5)
 ```
 
-Results match expectations: Sunrise City ranks first because it hits all four scoring signals simultaneously (genre, mood, energy, acoustic preference). Scores drop sharply once genre stops matching, confirming the 2.0 weight is the dominant factor.
+**Chill Lofi** — near-tie at the top (4.97 vs 4.96) because both lofi/chill songs differ by only 0.01 energy proximity.
+
+```
+  #1  Library Rain  —  Paper Lanterns   Score: 4.97  genre match (+2.0), mood match (+1.5), energy similarity (+0.97), acoustic match (+0.5)
+  #2  Midnight Coding  —  LoRoom        Score: 4.96  genre match (+2.0), mood match (+1.5), energy similarity (+0.96), acoustic match (+0.5)
+  #3  Focus Flow  —  LoRoom             Score: 3.48  genre match (+2.0), energy similarity (+0.98), acoustic match (+0.5)
+```
+
+**Deep Intense Rock** — only one rock song; after Storm Runner, scores collapse below 3.0.
+
+```
+  #1  Storm Runner  —  Voltline         Score: 4.96  genre match (+2.0), mood match (+1.5), energy similarity (+0.96), non-acoustic match (+0.5)
+  #2  Gym Hero  —  Max Pulse            Score: 2.98  mood match (+1.5), energy similarity (+0.98), non-acoustic match (+0.5)
+  #3  Neon Overflow  —  Flux State      Score: 1.50  energy similarity (+1.00), non-acoustic match (+0.5)
+```
+
+### Adversarial Profiles
+
+**High Energy + Sad** — genre + mood bonuses overpower the energy mismatch; a slow sad song ranks #1 for someone wanting high-energy music.
+
+```
+  #1  Empty Glass  —  Velvet & Co.      Score: 4.01  genre match (+2.0), mood match (+1.5), energy similarity (+0.51)
+  #2  Golden Hour Kiss  —  Velvet & Co. Score: 2.68  genre match (+2.0), energy similarity (+0.68)
+```
+
+**Genre Not in Catalog (metal)** — no genre bonus fires; max score is only 2.97. The system has no way to signal it is operating outside its range.
+
+```
+  #1  Storm Runner  —  Voltline         Score: 2.97  mood match (+1.5), energy similarity (+0.97), non-acoustic match (+0.5)
+  #2  Gym Hero  —  Max Pulse            Score: 2.95  mood match (+1.5), energy similarity (+0.95), non-acoustic match (+0.5)
+```
+
+**Classical but Euphoric + High Energy** — genre dominance at its worst: Morning Prelude (a quiet piano piece) ranks above Neon Overflow, which actually matches mood and energy.
+
+```
+  #1  Morning Prelude  —  Clara Voss    Score: 2.84  genre match (+2.0), energy similarity (+0.34), acoustic match (+0.5)
+  #2  Neon Overflow  —  Flux State      Score: 2.43  mood match (+1.5), energy similarity (+0.93)
+```
+
+### Step 3 Experiment — energy×2 / genre×0.5
+
+With default weights Gym Hero is #2; with shifted weights Rooftop Lights jumps to #2 because better energy + mood alignment beats a bare genre match.
+
+```
+DEFAULT   #2  Gym Hero        3.47   genre match (+2.0), energy similarity (+0.97), non-acoustic match (+0.5)
+SHIFTED   #2  Rooftop Lights  3.72   mood match (+1.5), energy similarity (+1.72), non-acoustic match (+0.5)
+```
+
+Storm Runner also moved from score 1.49 → 2.48, demonstrating that doubling the energy weight rewards near-perfect energy alignment even without genre or mood matches.
 
 ---
 

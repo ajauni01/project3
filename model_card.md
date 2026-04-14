@@ -27,19 +27,25 @@ Once every song has a score, the system sorts them from highest to lowest and ha
 
 ## 4. Data
 
-The catalog is `data/songs.csv`, containing **10 songs** across 7 genres:
+The catalog is `data/songs.csv`, containing **18 songs** across 11 genres:
 
-| Genre | Songs |
-|---|---|
-| lofi | 3 (Midnight Coding, Library Rain, Focus Flow) |
-| pop | 2 (Sunrise City, Gym Hero) |
-| indie pop | 1 (Rooftop Lights) |
-| rock | 1 (Storm Runner) |
-| ambient | 1 (Spacewalk Thoughts) |
-| jazz | 1 (Coffee Shop Stories) |
-| synthwave | 1 (Night Drive Loop) |
+| Genre | Count | Songs |
+|---|---|---|
+| lofi | 3 | Midnight Coding, Library Rain, Focus Flow |
+| pop | 2 | Sunrise City, Gym Hero |
+| hip-hop | 2 | Block Party Anthem, Zone In |
+| r&b | 2 | Golden Hour Kiss, Empty Glass |
+| indie pop | 1 | Rooftop Lights |
+| rock | 1 | Storm Runner |
+| ambient | 1 | Spacewalk Thoughts |
+| jazz | 1 | Coffee Shop Stories |
+| synthwave | 1 | Night Drive Loop |
+| classical | 1 | Morning Prelude |
+| country | 1 | Old Dirt Road |
+| folk | 1 | Porch Light Lullaby |
+| electronic | 1 | Neon Overflow |
 
-No songs were added or removed from the starter dataset. The catalog is heavily weighted toward low-energy and electronic genres. Hip-hop, R&B, classical, country, and non-English music are entirely absent. The moods represented (happy, chill, intense, focused, relaxed, moody) reflect a fairly narrow emotional spectrum skewed toward calm or upbeat Western listening contexts. The data mostly reflects the taste of someone familiar with indie/electronic scenes.
+8 songs were added to the original 10 to improve genre and mood coverage. Despite expansion, several genres (metal, latin, reggae, K-pop) remain absent, and any user whose favorite genre is missing receives zero genre bonus. The catalog still skews toward Western English-language music and does not represent non-English moods or naming conventions.
 
 ---
 
@@ -54,33 +60,44 @@ No songs were added or removed from the starter dataset. The catalog is heavily 
 
 ## 6. Limitations and Bias
 
-- **Genre dominance can produce counterintuitive results.** A high-energy user who lists "lofi" as their favorite genre will receive low-energy lofi songs above high-energy songs in other genres, because the genre bonus (2.0) outweighs the maximum energy penalty (1.0).
-- **No diversity enforcement.** A lofi user's top 3 results are all lofi songs. A real playlist needs variation to remain engaging.
-- **Catalog bias toward Western, English-language genres.** Any user whose taste sits outside the represented genres receives no genre bonus at all. Their recommendations are shaped entirely by mood and energy, which feels generic.
-- **Underrepresented moods.** There is no "sad," "angry," "romantic," or "nostalgic" song. Users seeking those moods will get poor mood matches.
-- **Binary acoustic flag is too coarse.** A user who prefers acoustic folk but tolerates lightly produced indie music cannot express that nuance.
-- **Valence and danceability are ignored.** These features are loaded but never used. A high-valence user and a low-valence user receive identical recommendations if their other preferences match.
-- **Potential unfairness at scale.** If this system were used in a real product, genres with few songs would be systematically under-recommended. Artists in underrepresented genres would receive less exposure — a feedback loop that could make the catalog more homogeneous over time.
+- **Genre weight dominates and can override every other signal.** During stress testing, a user who asked for "classical, euphoric, high-energy (0.88)" received Morning Prelude — a calm, peaceful song — as their top result (score 2.84) over Neon Overflow, which actually matched their euphoric mood and energy target (score 2.43). The genre string match (+2.0) outweighed a 0.66-point energy penalty and a missing mood bonus. This is the clearest discovered bias: the system over-prioritizes genre identity over how a song actually sounds.
+
+- **Conflicting preferences produce low-confidence recommendations.** When a user asked for "r&b, sad, energy 0.90," the top result was Empty Glass (score 4.01) — correct genre and mood, but with energy only 0.41. The system still ranked it first because genre + mood (+3.5) dwarfed the energy mismatch penalty. The recommendation is technically right by the formula but wrong by intuition: a "sad, high-energy r&b" song does not exist in the catalog, and the system has no way to flag that it is making a low-confidence guess.
+
+- **No genre in catalog means no confident ranking.** A metal user gets no genre bonus for any song. The highest score achieved was 2.97 (Storm Runner, mood + energy match) — barely above what any song can reach without a genre hit. The system produces a ranked list but cannot communicate that it is operating outside its useful range.
+
+- **No diversity enforcement.** All top-3 results for lofi and rock users are from the same genre. A real playlist would mix genres to maintain listener interest.
+
+- **Valence and danceability are ignored.** These loaded features go unused. Two songs with identical genre, mood, and energy but opposite emotional valence (one uplifting, one dark) receive the same score.
 
 ---
 
 ## 7. Evaluation
 
-Three user profiles were tested manually:
+Six profiles were tested, including three adversarial cases designed to expose weaknesses.
 
-**Profile 1 — Pop / happy / high energy (0.8)**
-- Top result: Sunrise City (score 4.98). Matched on genre, mood, energy, and acoustic preference — exactly the song a human curator would pick. Results 2-3 shared the genre but missed mood, which felt right.
+**Profile 1 — High-Energy Pop (pop / happy / 0.90)**
+- Top result: Sunrise City (4.92). Matched on all four signals. This felt correct — it is exactly what a human curator would pick. Gym Hero ranked second despite missing the mood match, because the pop genre bonus kept it high.
 
-**Profile 2 — Lofi / chill / acoustic / low energy (0.38)**
-- Top results: Library Rain (4.97) and Midnight Coding (4.96). The two lofi/chill songs were near-tied because their energy values (0.35 and 0.42) are almost equidistant from the target (0.38). This showed the scoring is sensitive and precise at the top.
+**Profile 2 — Chill Lofi (lofi / chill / 0.38 / acoustic)**
+- Top two: Library Rain (4.97) and Midnight Coding (4.96), separated by 0.01 points. Both are lofi/chill — the tiny gap is due to energy proximity alone (0.35 vs 0.42 against target 0.38). This showed the formula is precise but produces a near-identical cluster at the top.
 
-**Profile 3 — Rock / intense / very high energy (0.9)**
-- Top result: Storm Runner (4.99) — the only rock song, a near-perfect match. Rank 2 onward fell to mood-only matches (Gym Hero, a pop/intense song). This exposed how quickly the catalog runs dry for niche genres.
+**Profile 3 — Deep Intense Rock (rock / intense / 0.95)**
+- Top result: Storm Runner (4.96). The only rock song in the catalog. Rank 2 (Gym Hero, 2.98) dropped by almost 2 full points because it has no genre match — confirming that genre weight is the single biggest score driver.
 
-**Edge case — Genre not in catalog (country)**
-- No genre bonus fired. The top result was the song with the closest mood and energy. Results were plausible but felt generic, confirming that catalog coverage is the system's main ceiling.
+**Adversarial 1 — High Energy + Sad (r&b / sad / 0.90)**
+- Surprising result: Empty Glass scored 4.01 despite having energy 0.41, far below the user's 0.90 target. Genre + mood bonuses (3.5 points) were so large they masked a 0.49-point energy mismatch. The system recommended a slow, sad song to someone who wanted high-energy — technically correct by the formula, wrong by intuition.
 
-The two automated tests (`test_recommend_returns_songs_sorted_by_score`, `test_explain_recommendation_returns_non_empty_string`) both pass, verifying that the ranking rule correctly orders songs and that explanations are always non-empty.
+**Adversarial 2 — Genre Not in Catalog (metal / intense / 0.88)**
+- Highest score achieved: 2.97 (Storm Runner, mood + energy only). The entire top-5 scored below 3.0 — well below what a genre match would provide. The system produces a list but has no way to signal that it is operating outside its competence.
+
+**Adversarial 3 — Classical but Euphoric + High Energy (classical / euphoric / 0.88)**
+- Morning Prelude ranked #1 (2.84) despite terrible energy and mood alignment, because the genre string matched. Neon Overflow — which matched both mood (euphoric) and energy (0.95) — ranked second at 2.43. This is the clearest demonstration of the genre-dominance bias.
+
+**Step 3 Experiment — energy×2 / genre×0.5 on High-Energy Pop**
+- With shifted weights, Rooftop Lights jumped from #3 to #2 (displacing Gym Hero), and Storm Runner moved from score 1.49 to 2.48. Songs that more closely matched the energy target gained ground. The #1 result (Sunrise City) did not change because it matched on every signal — but the relative ordering of songs that missed mood or genre shifted noticeably. The experiment showed that the current genre weight is high enough to sometimes overshadow real energy preferences.
+
+Both automated tests pass at every stage.
 
 ---
 

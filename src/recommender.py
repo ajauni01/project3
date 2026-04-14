@@ -31,31 +31,35 @@ class UserProfile:
     likes_acoustic: bool
 
 
-def score_song(song: Song, user: UserProfile) -> Tuple[float, List[str]]:
+DEFAULT_WEIGHTS = {"genre": 2.0, "mood": 1.5, "energy": 1.0, "acoustic": 0.5}
+
+
+def score_song(song: Song, user: UserProfile, weights: Dict = None) -> Tuple[float, List[str]]:
     """Return (score, reasons) for one song against a user profile using weighted feature matching."""
+    w = {**DEFAULT_WEIGHTS, **(weights or {})}
     score = 0.0
     reasons: List[str] = []
 
     if song.genre == user.favorite_genre:
-        score += 2.0
-        reasons.append("genre match (+2.0)")
+        score += w["genre"]
+        reasons.append(f"genre match (+{w['genre']})")
 
     if song.mood == user.favorite_mood:
-        score += 1.5
-        reasons.append("mood match (+1.5)")
+        score += w["mood"]
+        reasons.append(f"mood match (+{w['mood']})")
 
-    # Energy proximity: 1.0 when perfect match, 0.0 when max distance (1.0)
-    energy_points = round(1.0 - abs(song.energy - user.target_energy), 2)
+    # Energy proximity: scales from 0 to w["energy"], falls off linearly with distance
+    energy_points = round((1.0 - abs(song.energy - user.target_energy)) * w["energy"], 2)
     score += energy_points
     reasons.append(f"energy similarity (+{energy_points:.2f})")
 
     # Acoustic preference bonus
     if user.likes_acoustic and song.acousticness >= 0.6:
-        score += 0.5
-        reasons.append("acoustic match (+0.5)")
+        score += w["acoustic"]
+        reasons.append(f"acoustic match (+{w['acoustic']})")
     elif not user.likes_acoustic and song.acousticness < 0.4:
-        score += 0.5
-        reasons.append("non-acoustic match (+0.5)")
+        score += w["acoustic"]
+        reasons.append(f"non-acoustic match (+{w['acoustic']})")
 
     return round(score, 4), reasons
 
@@ -68,9 +72,9 @@ class Recommender:
     def __init__(self, songs: List[Song]):
         self.songs = songs
 
-    def recommend(self, user: UserProfile, k: int = 5) -> List[Song]:
+    def recommend(self, user: UserProfile, k: int = 5, weights: Dict = None) -> List[Song]:
         """Score every song with score_song, then return the top-k sorted by descending score."""
-        return sorted(self.songs, key=lambda s: score_song(s, user)[0], reverse=True)[:k]
+        return sorted(self.songs, key=lambda s: score_song(s, user, weights)[0], reverse=True)[:k]
 
     def explain_recommendation(self, user: UserProfile, song: Song) -> str:
         _, reasons = score_song(song, user)
@@ -98,24 +102,18 @@ def load_songs(csv_path: str) -> List[Dict]:
     return songs
 
 
-def recommend_songs(user_prefs: Dict, songs: List[Dict], k: int = 5) -> List[Tuple[Dict, float, str]]:
+def recommend_songs(user_prefs: Dict, songs: List[Dict], k: int = 5, weights: Dict = None) -> List[Tuple[Dict, float, str]]:
     """Score all songs against user_prefs with score_song, then return the top-k as (song, score, explanation)."""
-    favorite_genre  = user_prefs.get("genre", "")
-    favorite_mood   = user_prefs.get("mood", "")
-    target_energy   = float(user_prefs.get("energy", 0.5))
-    likes_acoustic  = bool(user_prefs.get("likes_acoustic", False))
-
-    # Build a temporary UserProfile so we can reuse score_song
     profile = UserProfile(
-        favorite_genre=favorite_genre,
-        favorite_mood=favorite_mood,
-        target_energy=target_energy,
-        likes_acoustic=likes_acoustic,
+        favorite_genre=user_prefs.get("genre", ""),
+        favorite_mood=user_prefs.get("mood", ""),
+        target_energy=float(user_prefs.get("energy", 0.5)),
+        likes_acoustic=bool(user_prefs.get("likes_acoustic", False)),
     )
 
     # score_song judges each song independently, returning (score, reasons)
     scored = [
-        (song_dict, *score_song(Song(**song_dict), profile))
+        (song_dict, *score_song(Song(**song_dict), profile, weights))
         for song_dict in songs
     ]
 
